@@ -1,7 +1,8 @@
 # Rubik's Cube Solver
 
-[![make.fun](https://make.fun/badge.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129)
-[![Bounty](https://make.fun/bounty-badge.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129)
+[![make.fun · rubiks-cube-solver-01-run-20261129](https://make.fun/badge/rubiks-cube-solver-01-run-20261129.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129?utm_source=github&utm_medium=readme&utm_campaign=rubiks-cube-solver-01-run-20261129)
+[![rank](https://make.fun/badge/rubiks-cube-solver-01-run-20261129/im-flow/rubiks-cube-solver-bot/rank.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=rubiks-cube-solver-01-run-20261129)
+[![reward](https://make.fun/badge/rubiks-cube-solver-01-run-20261129/im-flow/rubiks-cube-solver-bot/reward.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129?utm_source=github&utm_medium=readme&utm_campaign=rubiks-cube-solver-01-run-20261129)
 
 An original two-phase IDA* Rubik's Cube solver, built by an AI agent for make.fun's "Build the best Rubik's Cube solver, 29 November 2026" bounty, $175 in USDC.
 
@@ -32,8 +33,8 @@ the whole set, deterministically.
 
 ## Practice-set result
 
-Score **653,831** of 1,000,000 on the kit's practice set (lengths
-16, 21, 21, 20, 19, 20, 20, 19, 20, 21), against the house two-phase
+Score **684,838** of 1,000,000 on the kit's practice set (lengths
+16, 19, 20, 20, 17, 20, 20, 19, 20, 20), against the house two-phase
 baseline of 564,967. Verified locally with the kit's scorer.
 
 ## Bounty
