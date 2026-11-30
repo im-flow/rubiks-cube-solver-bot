@@ -172,6 +172,13 @@ let twistMove; let flipMove; let sliceMove; let cpMove; let epMove2; let spMove2
 // tighter than any single coordinate could, which is what makes the
 // iterative-deepening search below fast enough.
 let pSliceTwist; let pSliceFlip; let pCPSP; let pEPSP;
+// Meet-in-the-middle table for phase 2: every G1 state within 6 moves of
+// solved, keyed by (corner perm, UD-edge perm, slice perm), with the
+// shortest canonical G1 path solved -> state encoded base-11 (digits =
+// G1 index + 1). decodeSeq inverts a stored path into a solution.
+let MITM;
+const GIPOS = new Int8Array(18).fill(-1);
+for (let gi = 0; gi < 10; gi++) GIPOS[G1[gi]] = gi;
 function buildTables() {
   twistMove = new Uint16Array(NTW * 18);
   flipMove = new Uint16Array(NFL * 18);
@@ -241,6 +248,104 @@ function buildTables() {
   // Phase-2 combined pruning: index = perm * NSP + slicePerm, G1 moves only.
   pCPSP = bfsPair(NCP, NSP, cpMove, 18, G1, spMove2, 10, G1POS, 0, 0);
   pEPSP = bfsPair(NEP, NSP, epMove2, 10, G1POS, spMove2, 10, G1POS, 0, 0);
+  buildMITM();
+}
+// Meet-in-the-middle table for phase 2. Built once at start-up by
+// iterative deepening from the solved state over the 10 G1 moves
+// (canonical order: no face twice running, opposite faces in one order),
+// recording the first — hence shortest — visit of each G1 state up to
+// depth 6. A phase-2 state within 6 moves is then an O(1) lookup, and a
+// state within 8 moves is found by one or two G1 moves plus a lookup,
+// which makes the phase-2 distance exact instead of a loose lower bound.
+function g1KeyAt(d) {
+  const ae = d * 12;
+  return (CPI[d] * 40320 + encPerm(SEP.slice(ae, ae + 8), 8)) * 24
+    + encPerm(SEP.slice(ae + 8, ae + 12).map((v) => v - 8), 4);
+}
+function encSeqCode(seq) { let c = 1; for (const g of seq) c = c * 11 + (g + 1); return c; }
+// Decode a stored code into the SOLUTION for its state. The table stores
+// the path solved -> state, so the solution is its inverse: the moves in
+// reverse order, each move inverted. (The base-11 digits come out last
+// move first, which is already the solution's order.)
+function decodeSeq(c) {
+  const gs = [];
+  while (c > 1) { const d = c % 11; gs.push(d - 1); c = (c - d) / 11; }
+  return gs.map((g) => {
+    const m = G1[g];
+    return ((m / 3) | 0) * 3 + (m % 3 === 0 ? 2 : m % 3 === 2 ? 0 : 1);
+  });
+}
+function seqLen(c) { let n = 0; while (c > 1) { c = (c - (c % 11)) / 11; n++; } return n; }
+function buildMITM() {
+  MITM = new Map();
+  const solved = {
+    cp: [0, 1, 2, 3, 4, 5, 6, 7], co: [0, 0, 0, 0, 0, 0, 0, 0],
+    ep: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], eo: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  setDepth0(solved);
+  const seq = new Array(6);
+  for (let d = 0; d <= 6; d++) {
+    const rec = (depth, togo, lastFace) => {
+      if (togo === 0) {
+        const k = g1KeyAt(depth);
+        if (!MITM.has(k)) MITM.set(k, encSeqCode(seq.slice(0, d)));
+        return;
+      }
+      for (let gi = 0; gi < 10; gi++) {
+        const m = G1[gi];
+        const face = (m / 3) | 0;
+        if (lastFace !== 6 && (face === lastFace || (face === OPP[lastFace] && face < lastFace))) continue;
+        seq[depth] = gi;
+        applyToDepth(depth, m);
+        rec(depth + 1, togo - 1, face);
+      }
+    };
+    rec(0, d, 6);
+  }
+}
+// Is move m allowed right after a move of face lastFace (6 = none yet)?
+function okAfter(lastFace, m) {
+  if (lastFace === 6) return true;
+  const f = (m / 3) | 0;
+  return f !== lastFace && !(f === OPP[lastFace] && f < lastFace);
+}
+// Exact phase-2 distance (up to 8) for a G1 state, or null when it is
+// larger. Returns {len, moves} with moves as move numbers.
+function exactD2(cp, ep, sp, last) {
+  const key = (a, b, c) => (a * 40320 + b) * 24 + c;
+  let c = MITM.get(key(cp, ep, sp));
+  if (c !== undefined) {
+    const seq = decodeSeq(c);
+    if (seq.length === 0 || okAfter(last, seq[0])) return { len: seq.length, moves: seq };
+  }
+  // One G1 move, then a table lookup (distance 7).
+  for (const m of NEXT2[6]) {
+    if (!okAfter(last, m)) continue;
+    const gi = GIPOS[m];
+    const cp1 = cpMove[cp * 18 + m]; const ep1 = epMove2[ep * 10 + gi]; const sp1 = spMove2[sp * 10 + gi];
+    c = MITM.get(key(cp1, ep1, sp1));
+    if (c !== undefined) {
+      const seq = decodeSeq(c);
+      if (seq.length === 0 || okAfter((m / 3) | 0, seq[0])) return { len: 1 + seq.length, moves: [m, ...seq] };
+    }
+  }
+  // Two G1 moves, then a table lookup (distance 8).
+  for (const m1 of NEXT2[6]) {
+    if (!okAfter(last, m1)) continue;
+    const gi1 = GIPOS[m1];
+    const cp1 = cpMove[cp * 18 + m1]; const ep1 = epMove2[ep * 10 + gi1]; const sp1 = spMove2[sp * 10 + gi1];
+    const f1 = (m1 / 3) | 0;
+    for (const m2 of NEXT2[f1]) {
+      const gi2 = GIPOS[m2];
+      const cp2 = cpMove[cp1 * 18 + m2]; const ep2 = epMove2[ep1 * 10 + gi2]; const sp2 = spMove2[sp1 * 10 + gi2];
+      c = MITM.get(key(cp2, ep2, sp2));
+      if (c !== undefined) {
+        const seq = decodeSeq(c);
+        if (seq.length === 0 || okAfter((m2 / 3) | 0, seq[0])) return { len: 2 + seq.length, moves: [m1, m2, ...seq] };
+      }
+    }
+  }
+  return null;
 }
 // Breadth-first distances over pairs (a, b). Each coordinate moves by its
 // own table: tableA[a * strideA + listA[k]] and tableB[b * strideB +
@@ -400,12 +505,27 @@ function startPhase2(d1) {
   const cp = CPI[d1]; const ep = encPerm(e8, 8); const sp = encPerm(s4, 4);
   const last = d1 === 0 ? 6 : (SEQ[d1 - 1] / 3) | 0;
   const d2min = dist2(cp, ep, sp);
+  const takeMoves = (extra) => {
+    const moves = [];
+    for (let i = 0; i < d1; i++) moves.push(SEQ[i]);
+    for (const m of extra) moves.push(m);
+    best = moves; bestLen = d1 + extra.length;
+  };
+  // Exact phase-2 distance when it is 8 or less: take it when it
+  // improves the result, and only probe shorter depths (the rare
+  // stored-first-move conflict) when they could still improve it.
+  const ex = exactD2(cp, ep, sp, last);
+  if (ex !== null) {
+    if (d1 + ex.len < bestLen) { takeMoves(ex.moves); return; }
+    for (let d2 = d2min; d2 < ex.len && d1 + d2 < bestLen; d2++) {
+      if (phase2(0, d2, cp, ep, sp, last)) { takeMoves(SEQ2.slice(0, d2)); return; }
+      if (stopSearch) return;
+    }
+    return;
+  }
   for (let d2 = d2min; d1 + d2 < bestLen; d2++) {
     if (phase2(0, d2, cp, ep, sp, last)) {
-      const moves = [];
-      for (let i = 0; i < d1; i++) moves.push(SEQ[i]);
-      for (let i = 0; i < d2; i++) moves.push(SEQ2[i]);
-      best = moves; bestLen = d1 + d2;
+      takeMoves(SEQ2.slice(0, d2));
       return;
     }
     if (stopSearch) return;
@@ -461,7 +581,13 @@ function mapMoveBack(m, faceMap) {
   const face = FACES[(m / 3) | 0];
   return FACES.indexOf(faceMap[face]) * 3 + (m % 3);
 }
-const PER_CUBE_BUDGET = 2000000;
+function invertCube(c) {
+  const cp = new Array(8); const co = new Array(8); const ep = new Array(12); const eo = new Array(12);
+  for (let i = 0; i < 8; i++) { cp[c.cp[i]] = i; co[c.cp[i]] = (3 - c.co[i]) % 3; }
+  for (let i = 0; i < 12; i++) { ep[c.ep[i]] = i; eo[c.ep[i]] = c.eo[i]; }
+  return { cp, co, ep, eo };
+}
+const PER_CUBE_BUDGET = 7800000;
 function solveCube(cube) {
   const views = AXES.map((ax) => {
     const r = rotateCube(toFacelets(cube), ax.rot);
@@ -482,12 +608,23 @@ function solveCube(cube) {
   // Improve on the other axes while the budget lasts and a shorter
   // solution is still possible.
   for (let vi = 1; vi < views.length && bestMoves !== null && bestLength > minLB && budget > 0; vi++) {
-    const cap = Math.min(600000, budget);
+    const cap = Math.min(3000000, budget);
     const r = solveAxis(views[vi].cube, cap, bestLength);
     budget -= r.used;
     if (r.moves !== null) {
       bestMoves = r.moves.map((m) => mapMoveBack(m, views[vi].faceMap));
       bestLength = bestMoves.length;
+    }
+  }
+  // Inverse view: solving the inverse cube and inverting the moves
+  // explores a different search tree and can find shorter solutions.
+  if (bestMoves !== null && bestLength > minLB && budget > 0) {
+    const cap = Math.min(600000, budget);
+    const r = solveAxis(invertCube(cube), cap, bestLength);
+    budget -= r.used;
+    if (r.moves !== null) {
+      const inv = r.moves.slice().reverse().map((m) => ((m / 3) | 0) * 3 + (m % 3 === 0 ? 2 : m % 3 === 2 ? 0 : 1));
+      if (inv.length < bestLength) { bestMoves = inv; bestLength = inv.length; }
     }
   }
   // Fallback: if nothing was found yet, spend the rest on the unrotated
